@@ -1,8 +1,19 @@
 import type { NextConfig } from "next";
+import { MASTHEAD_ARCHIVE_SLUG } from "./src/app/lib/mastheads";
 
 const nextConfig: NextConfig = {
   async redirects() {
     return [
+      {
+        source: `/:slug(${MASTHEAD_ARCHIVE_SLUG})`,
+        destination: "/about/masthead/:slug",
+        permanent: true,
+      },
+      {
+        source: `/masthead/:slug(${MASTHEAD_ARCHIVE_SLUG})`,
+        destination: "/about/masthead/:slug",
+        permanent: true,
+      },
       {
         source: "/wp-content/:path*",
         destination: "https://cms.brownpoliticalreview.org/wp-content/:path*",

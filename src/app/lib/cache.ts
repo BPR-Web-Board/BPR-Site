@@ -441,6 +441,7 @@ export const cacheInvalidation = {
     await cache.clear("getPostsByTagSlug");
     await cache.clear("getPostsByAuthor");
     await cache.clear("getPostsByAuthorSlug");
+    await cache.clear("getAuthorArchive");
     await cache.clear("getPostContentByIds");
   },
 
@@ -465,6 +466,7 @@ export const cacheInvalidation = {
     await cache.clear("getAllAuthors");
     await cache.clear("getAuthorById");
     await cache.clear("getAuthorBySlug");
+    await cache.clear("getAuthorArchive");
     await cache.clear("getAuthorsByIds");
   },
 

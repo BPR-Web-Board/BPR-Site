@@ -408,6 +408,48 @@ export const getPostsByAuthorSlug = withCache(
   CACHE_TTL.POSTS
 );
 
+export const getAuthorArchive = withCache(
+  "getAuthorArchive",
+  async (slug: string) => {
+    let name: string;
+    let authorFilter: { bpr_author_slug: string } | { author: number };
+    try {
+      const { data } = await api.get<{ name: string }>(
+        `/wp-json/bpr/v1/authors/${encodeURIComponent(slug)}`
+      );
+      name = data.name;
+      authorFilter = { bpr_author_slug: slug };
+    } catch (error) {
+      const response = (error as { response?: { status: number; data?: { code?: string } } } | null)?.response;
+      if (response?.status !== 404) throw error;
+      if (response.data?.code === "bpr_author_not_found") return null;
+      if (response.data?.code !== "rest_no_route") throw error;
+      const author = await getAuthorBySlug(slug);
+      if (!author) return null;
+      name = author.name;
+      authorFilter = { author: author.id };
+    }
+
+    type ArchivePost = Pick<Post, "id" | "slug" | "title" | "date" | "categories">;
+    const fetchPage = (page: number) => api.get<ArchivePost[]>("/wp-json/wp/v2/posts", {
+      params: {
+        ...authorFilter,
+        _fields: "id,slug,title,date,categories",
+        per_page: 100,
+        page,
+      },
+    });
+    const first = await fetchPage(1);
+    const posts = first.data;
+    const totalPages = Number(first.headers["x-wp-totalpages"] || 1);
+    for (let page = 2; page <= totalPages; page++) {
+      posts.push(...(await fetchPage(page)).data);
+    }
+    return { name, posts };
+  },
+  CACHE_TTL.POSTS
+);
+
 export const getPostsByCategorySlug = withCache(
   "getPostsByCategorySlug",
   async (
