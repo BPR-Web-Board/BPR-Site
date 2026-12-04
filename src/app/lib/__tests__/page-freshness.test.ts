@@ -156,7 +156,7 @@ test("sparse side columns fit vertical images without clipping text or losing ar
   expect(tight.overflow).toEqual(expect.arrayContaining([2, 8]));
 });
 
-test("Latest Articles uses the newest issue's WordPress theme colors", async () => {
+test("Latest Issue uses the newest issue's article tag and WordPress theme colors", async () => {
   jest.mocked(getIssueArchiveSources).mockResolvedValueOnce([
     {
       id: 1,
@@ -164,7 +164,7 @@ test("Latest Articles uses the newest issue's WordPress theme colors", async () 
       title: { rendered: "Spring" },
       content: {
         rendered:
-          "Title: Spring\nPublished: 2026-01-01\nPDF: https://files.test/spring.pdf\nBackground-Color: #abcdef\nText-Color: #112233",
+          "Title: Spring\nTag: bpr-spring2026-issue1\nPublished: 2026-01-01\nPDF: https://files.test/spring.pdf\nBackground-Color: #abcdef\nText-Color: #112233",
       },
     },
     {
@@ -177,7 +177,10 @@ test("Latest Articles uses the newest issue's WordPress theme colors", async () 
       },
     },
   ]);
+  const categoryRequests = jest.mocked(getPostsByCategorySlug).mock.calls.length;
   const html = renderToStaticMarkup(await MagazinePage());
+  expect(getIssuePosts).toHaveBeenLastCalledWith("bpr-spring2026-issue1");
+  expect(getPostsByCategorySlug).toHaveBeenCalledTimes(categoryRequests);
   expect(html).toContain('class="page-container issue-edition"');
   expect(html).toContain(':root[data-theme="issue"]{');
   expect(html).toContain("--surface:#abcdef");

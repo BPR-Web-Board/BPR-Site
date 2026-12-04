@@ -5,22 +5,19 @@ import IssuePdfPreview from "../../components/IssuePdfPreview/IssuePdfPreview";
 import IssuePdfMeta from "../../components/IssuePdfPreview/IssuePdfMeta";
 import { enhancePreviewPosts } from "../../lib/enhancePost";
 import { formatIssueHeading, getIssueThemeCss, parseIssues } from "../../lib/issues";
-import { getAllCategories, getIssueArchiveSources, getPostsByCategorySlug } from "../../lib/wordpress";
+import { getAllCategories, getIssueArchiveSources, getIssuePosts } from "../../lib/wordpress";
 import "../../components/IssuePdfPreview/IssuePdfPreview.css";
 import "../issues/[issue]/issue.css";
 
 export const revalidate = 1800;
 
 export default async function MagazinePage() {
-  const [categories, posts, sources] = await Promise.all([
+  const [categories, sources] = await Promise.all([
     getAllCategories(),
-    getPostsByCategorySlug("mag", { per_page: 30 }),
     getIssueArchiveSources(),
   ]);
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 6);
-  const recent = posts.filter(post => new Date(post.date) >= cutoff);
   const latestIssue = parseIssues(sources)[0];
+  const posts = latestIssue ? await getIssuePosts(latestIssue.issueTag) : [];
   const themeCss = latestIssue ? getIssueThemeCss(latestIssue) : "";
   const heading = latestIssue ? formatIssueHeading(latestIssue.title) : "Magazine";
   const previewPdf = latestIssue?.pdf ?? null;
@@ -47,7 +44,7 @@ export default async function MagazinePage() {
     <main className={`page-container${themeCss ? " issue-edition" : ""}`}>
       {themeCss ? <style>{themeCss}</style> : null}
       <MagazineArticles
-        posts={await enhancePreviewPosts(recent, categories)}
+        posts={await enhancePreviewPosts(posts, categories)}
         title={heading}
         intro={hasCover ? <>{issueHeader}{pdfStage}</> : issueHeader}
         afterHero={!hasCover ? pdfStage : null}
