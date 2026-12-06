@@ -5,7 +5,7 @@ import {
   normalizeSuggestQuery,
   SUGGEST_MIN_LENGTH,
   type SearchSuggestion,
-} from "../lib/suggestQuery";
+} from "../../lib/suggestQuery";
 
 const DEBOUNCE_MS = 250;
 const MAX_SUGGESTIONS = 5;

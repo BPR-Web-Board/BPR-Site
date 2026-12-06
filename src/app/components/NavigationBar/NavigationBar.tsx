@@ -4,7 +4,9 @@ import React, { useState, useEffect, useRef } from "react";
 import { Search, X, Moon, Sun, Palette, Plus, Minus } from "lucide-react";
 import NavigationLogo from "./NavigationLogo";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import SearchSuggestions from "../SearchSuggestions/SearchSuggestions";
+import { useSearchCombobox } from "../SearchSuggestions/useSearchCombobox";
 import "./NavigationBar.css";
 
 interface SubMenuItem { label: string; href: string; categorySlug?: string; }
@@ -47,6 +49,7 @@ export default function NavigationBar({ className = "" }: { className?: string }
   const lastDisclosure = useRef<HTMLButtonElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pathname = usePathname();
+  const router = useRouter();
   const isMobileMenuOpen = mobileMenuState === "open";
   const isMobileMenuVisible = mobileMenuState !== "closed";
   const closeMobileMenu = (immediate = false) => {
@@ -63,6 +66,21 @@ export default function NavigationBar({ className = "" }: { className?: string }
       return current === "open" ? "closing" : current;
     });
   };
+  // Desktop toggle search and mobile-menu search each get their own autocomplete.
+  const desktopSearch = useSearchCombobox({
+    onSelect: (suggestion) => {
+      if (suggestion.type === "topic") desktopSearch.setValue(suggestion.label);
+      setIsSearchOpen(false);
+      router.push(suggestion.href);
+    },
+  });
+  const mobileSearch = useSearchCombobox({
+    onSelect: (suggestion) => {
+      if (suggestion.type === "topic") mobileSearch.setValue(suggestion.label);
+      closeMobileMenu(true);
+      router.push(suggestion.href);
+    },
+  });
   const themeOrder: ThemeMode[] = issueThemeAvailable ? ["issue", "dark", "light"] : ["dark", "light"];
   const activeTheme = themeOrder.includes(theme) ? theme : themeOrder[0];
   const nextTheme = themeOrder[(themeOrder.indexOf(activeTheme) + 1) % themeOrder.length];
@@ -91,8 +109,18 @@ export default function NavigationBar({ className = "" }: { className?: string }
     setTheme(nextTheme);
     try { localStorage.setItem("bpr-theme", nextTheme); } catch {}
   };
-  useEffect(() => { closeMobileMenu(true); setIsSearchOpen(false); }, [pathname]);
-  useEffect(() => { if (isSearchOpen) searchInputRef.current?.focus(); }, [isSearchOpen]);
+  useEffect(() => {
+    closeMobileMenu(true);
+    setIsSearchOpen(false);
+    desktopSearch.close();
+    mobileSearch.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  useEffect(() => {
+    if (isSearchOpen) searchInputRef.current?.focus();
+    else desktopSearch.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSearchOpen]);
   useEffect(() => {
     if (mobileMenuState !== "closing") return;
     const timer = window.setTimeout(() => {
@@ -355,9 +383,11 @@ export default function NavigationBar({ className = "" }: { className?: string }
           {[0, 1, 2].map((line) => <span key={line} className={`hamburger-line ${isMobileMenuOpen ? "active" : ""}`} />)}
         </button>
         <div className="nav-search-control">
-          <form id="navigation-search" className="navigation-search" role={isSearchOpen ? "search" : undefined} aria-hidden={!isSearchOpen} method="get" action="/search">
-            <input ref={searchInputRef} type="search" name="q" aria-label="Search articles" placeholder="Search articles…" maxLength={280} required disabled={!isSearchOpen} />
+          <form id="navigation-search" className="navigation-search" role={isSearchOpen ? "search" : undefined} aria-hidden={!isSearchOpen} method="get" action="/search" onSubmit={desktopSearch.close}>
+            <input ref={searchInputRef} type="search" name="q" aria-label="Search articles" placeholder="Search articles…" maxLength={280} required disabled={!isSearchOpen} {...desktopSearch.inputProps} />
           </form>
+          {/* Outside the form: .navigation-search clips overflow for its width animation. */}
+          <SearchSuggestions popup={desktopSearch.popup} className="nav-search-suggestions" />
           <button
             ref={searchToggleRef}
             className="search-toggle"
@@ -394,19 +424,23 @@ export default function NavigationBar({ className = "" }: { className?: string }
           }}
         >
           <div className="mobile-menu-content">
-            <form className="mobile-menu-search" role="search" method="get" action="/search">
-              <input
-                type="search"
-                name="q"
-                aria-label="Search articles"
-                placeholder="Search articles…"
-                maxLength={280}
-                required
-              />
-              <button type="submit" className="mobile-menu-search-submit" aria-label="Search">
-                <Search size={20} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </form>
+            <div className="mobile-menu-search-combobox">
+              <form className="mobile-menu-search" role="search" method="get" action="/search" onSubmit={mobileSearch.close}>
+                <input
+                  type="search"
+                  name="q"
+                  aria-label="Search articles"
+                  placeholder="Search articles…"
+                  maxLength={280}
+                  required
+                  {...mobileSearch.inputProps}
+                />
+                <button type="submit" className="mobile-menu-search-submit" aria-label="Search">
+                  <Search size={20} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </form>
+              <SearchSuggestions popup={mobileSearch.popup} />
+            </div>
             {items.map((item, index) => (
               <div key={item.label} className="mobile-nav-item">
                 <div className="mobile-nav-link-container">

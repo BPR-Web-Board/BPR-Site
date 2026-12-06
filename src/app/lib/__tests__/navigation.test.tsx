@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import React from "react";
 import ArticleArchivePage from "../../magazine/(archive)/archive/page";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ArticlePreviewGrid from "../../components/ArticlePreviewGrid/ArticlePreviewGrid";
 import ArticleCard from "../../components/shared/ArticleCard/ArticleCard";
@@ -11,18 +11,33 @@ import type { EnhancedPost } from "../types";
 import NavigationBar from "../../components/NavigationBar/NavigationBar";
 import MagazineNavigation from "../../components/MagazineNavigation/MagazineNavigation";
 import { usePathname } from "next/navigation";
+import { clearSuggestionMemo } from "../../components/SearchSuggestions/useSearchSuggestions";
 
 jest.mock("../../components/NavigationBar/NavigationLogo", () => ({ __esModule: true, default: () => <svg aria-hidden="true" /> }));
 
+const mockPush = jest.fn();
+const SUGGESTIONS = [
+  { type: "article", label: "Climate policy now", href: "/united-states/article/climate-policy" },
+  { type: "topic", label: "Climate Change", href: "/search?q=Climate+Change" },
+];
 jest.mock("next/navigation", () => ({
   usePathname: jest.fn(() => "/"),
-  useRouter: jest.fn(() => ({ replace: jest.fn(), push: jest.fn(), prefetch: jest.fn() })),
+  useRouter: jest.fn(() => ({ replace: jest.fn(), push: mockPush, prefetch: jest.fn() })),
   useSearchParams: jest.fn(() => new URLSearchParams()),
 }));
 jest.mock("../../components/NavigationBar/MegaMenu", () => ({ __esModule: true, default: ({ section }: { section: string }) => <div id="desktop-submenu"><a href="#world-menu">{section} menu</a></div> }));
 beforeAll(() => {
   window.matchMedia = jest.fn().mockReturnValue({ addEventListener: jest.fn(), removeEventListener: jest.fn() });
   global.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} };
+});
+beforeEach(() => {
+  clearSuggestionMemo();
+  mockPush.mockReset();
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    headers: { get: () => null },
+    json: async () => ({ suggestions: SUGGESTIONS }),
+  })) as unknown as typeof fetch;
 });
 
 test("desktop sections open by keyboard and Escape restores trigger focus", async () => {
@@ -48,16 +63,16 @@ test("desktop sections open by keyboard and Escape restores trigger focus", asyn
   await user.keyboard("{Escape}");
   const search = screen.getByRole("button", { name: "Search" });
   await user.click(search);
-  expect(screen.getByRole("searchbox")).toHaveFocus();
+  expect(screen.getByRole("combobox")).toHaveFocus();
   expect(screen.getByRole("search")).toHaveAttribute("action", "/search");
-  expect(screen.getByRole("searchbox")).toHaveAttribute("name", "q");
+  expect(screen.getByRole("combobox")).toHaveAttribute("name", "q");
   const form = screen.getByRole("search") as HTMLFormElement;
   const submission = jest.fn((event: Event) => event.preventDefault());
   form.addEventListener("submit", submission);
-  await user.type(screen.getByRole("searchbox"), "climate & energy{Enter}");
+  await user.type(screen.getByRole("combobox"), "climate & energy{Enter}");
   expect(submission).toHaveBeenCalledTimes(1);
   expect(new FormData(form).get("q")).toBe("climate & energy");
-  expect(screen.getByRole("searchbox")).toBeEnabled();
+  expect(screen.getByRole("combobox")).toBeEnabled();
 
   await user.keyboard("{Escape}");
   expect(search).toHaveFocus();
@@ -384,4 +399,55 @@ test("About includes the local WordPress High School Program page on desktop and
   const about = screen.getAllByRole("button", { name: "About subsections" })[1];
   await user.click(about);
   expect(screen.getAllByRole("link", { name: "High School Program" }).some(link => link.getAttribute("href") === "/about/high-school-program")).toBe(true);
+});
+
+test("desktop navbar search suggests as you type and selecting navigates", async () => {
+  const user = userEvent.setup();
+  render(<NavigationBar />);
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  const input = screen.getByRole("combobox");
+  await user.type(input, "clim");
+  const options = await screen.findAllByRole("option");
+  expect(options).toHaveLength(2);
+  expect(options[0]).toHaveTextContent("Climate policy nowArticle");
+  expect(options[1]).toHaveTextContent("Climate ChangeTopic");
+  expect(input).toHaveAttribute("aria-expanded", "true");
+  expect(global.fetch).toHaveBeenCalledWith("/api/search-suggest?q=clim", expect.anything());
+
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(mockPush).toHaveBeenCalledWith("/united-states/article/climate-policy");
+  expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  expect(screen.queryByRole("search")).not.toBeInTheDocument();
+});
+
+test("first Escape closes navbar suggestions, second closes the search", async () => {
+  const user = userEvent.setup();
+  render(<NavigationBar />);
+  const toggle = screen.getByRole("button", { name: "Search" });
+  await user.click(toggle);
+  const input = screen.getByRole("combobox");
+  await user.type(input, "clim");
+  await screen.findAllByRole("option");
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  expect(input).toHaveValue("clim");
+  expect(input).toHaveFocus();
+  expect(screen.getByRole("search")).toBeInTheDocument();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("search")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Search" })).toHaveFocus();
+});
+
+test("mobile menu search suggests too, and picking a topic closes the menu", async () => {
+  const user = userEvent.setup();
+  render(<NavigationBar />);
+  await user.click(screen.getByRole("button", { name: "Open menu" }));
+  const input = within(document.getElementById("mobile-navigation")!).getByRole("combobox");
+  await user.type(input, "clim");
+  const options = await screen.findAllByRole("option");
+  await user.click(options[1]);
+  expect(mockPush).toHaveBeenCalledWith("/search?q=Climate+Change");
+  await waitFor(() => expect(document.getElementById("mobile-navigation")).not.toBeInTheDocument());
 });

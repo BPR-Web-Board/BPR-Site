@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SearchShell from "../SearchShell";
-import { clearSuggestionMemo } from "../useSearchSuggestions";
+import { clearSuggestionMemo } from "../../components/SearchSuggestions/useSearchSuggestions";
 
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
