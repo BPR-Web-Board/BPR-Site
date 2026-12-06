@@ -188,6 +188,8 @@ Common pattern in this repo: mobile base styles, then `@media (min-width: 768px)
 
 `--z-navigation`, `--nav-expanded-height`, `--nav-collapsed-height`, `--shadow-navigation`.
 
+Below the navigation, `--z-notice` (20) layers fixed notices such as the newsletter banner. In-page popovers like the `/search` suggestions use `calc(var(--z-notice) + 1)`: that keeps them above card overlays (z-index 10) and still below the navigation.
+
 ---
 
 ## Best practices
