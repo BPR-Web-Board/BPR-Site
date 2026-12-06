@@ -18,7 +18,8 @@ export default async function SearchResults({
   try {
     const [response, categories] = await Promise.all([
       api.get<Post[]>("/wp-json/wp/v2/posts", {
-        params: { search: query, page, per_page: 12 },
+        // Relevance: title matches first, then excerpt, then content; ties by date.
+        params: { search: query, page, per_page: 12, orderby: "relevance" },
       }),
       getAllCategories(),
     ]);

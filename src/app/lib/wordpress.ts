@@ -164,6 +164,8 @@ const fetchAllPosts = withCache(
         tags: filterParams?.tag,
         categories: filterParams?.category,
         search: filterParams?.search,
+        // WP rejects orderby=relevance without a search term.
+        orderby: filterParams?.search ? "relevance" : undefined,
       },
     });
     return (data || []).map(normalizeListPost);
@@ -590,6 +592,7 @@ export const searchPosts = withCache(
       params: {
         ...LIST_POST_PARAMS,
         search: searchTerm,
+        orderby: "relevance",
         per_page: options?.per_page || 20,
         page: options?.page || 1,
       },
