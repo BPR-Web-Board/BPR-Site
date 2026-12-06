@@ -9,10 +9,16 @@ import {
 
 const DEBOUNCE_MS = 250;
 const MAX_SUGGESTIONS = 5;
+const MEMO_LIMIT = 200;
 const EMPTY: SearchSuggestion[] = [];
 
 // Session-level memo of completed, cacheable responses (keyed by normalized query).
 const memo = new Map<string, SearchSuggestion[]>();
+
+function remember(key: string, suggestions: SearchSuggestion[]) {
+  memo.set(key, suggestions);
+  if (memo.size > MEMO_LIMIT) memo.delete(memo.keys().next().value as string);
+}
 
 /** Test hook: the memo outlives component instances by design. */
 export function clearSuggestionMemo() {
@@ -59,6 +65,12 @@ export function useSearchSuggestions(rawQuery: string, enabled: boolean) {
     }
 
     const timer = setTimeout(() => {
+      // An in-flight request for this key may have completed during the debounce.
+      const completed = memo.get(query);
+      if (completed) {
+        setResult({ key: query, suggestions: completed });
+        return;
+      }
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -71,7 +83,7 @@ export function useSearchSuggestions(rawQuery: string, enabled: boolean) {
           const suggestions = parseSuggestions(await response.json());
           // Degraded server responses are no-store; don't pin them for the session.
           const noStore = response.headers?.get("Cache-Control")?.includes("no-store");
-          if (!noStore) memo.set(query, suggestions);
+          if (!noStore) remember(query, suggestions);
           if (latestKey.current === query) setResult({ key: query, suggestions });
         })
         .catch((error: unknown) => {

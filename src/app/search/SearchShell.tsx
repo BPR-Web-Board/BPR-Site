@@ -60,9 +60,12 @@ export default function SearchShell({
     setUserTyped(false);
   }, [query]);
 
-  useEffect(() => {
+  // Reset during render (not in an effect) so a stale index never lands on new rows.
+  const [shownSuggestions, setShownSuggestions] = useState(suggestions);
+  if (shownSuggestions !== suggestions) {
+    setShownSuggestions(suggestions);
     setActiveIndex(-1);
-  }, [suggestions]);
+  }
 
   const isOpen = userTyped && suggestQuery.length >= SUGGEST_MIN_LENGTH;
   const isExpanded = isOpen && suggestions.length > 0;
@@ -176,6 +179,8 @@ export default function SearchShell({
           className="content-search-suggestions"
           hidden={!isOpen}
           data-loading={isLoading || undefined}
+          // Keeps focus in the input for row clicks and scrollbar drags alike.
+          onMouseDown={(event) => event.preventDefault()}
         >
           <ul id={listId} role="listbox" aria-label="Search suggestions" hidden={!isExpanded}>
             {isExpanded &&
@@ -186,7 +191,6 @@ export default function SearchShell({
                   role="option"
                   aria-selected={index === activeIndex}
                   className="content-search-suggestion"
-                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => select(suggestion)}
                   onMouseMove={() => {
                     if (index !== activeIndex) setActiveIndex(index);

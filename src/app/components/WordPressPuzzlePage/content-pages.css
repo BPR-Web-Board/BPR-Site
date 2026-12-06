@@ -184,7 +184,8 @@
   top: 100%;
   left: 0;
   right: 0;
-  z-index: var(--z-notice);
+  /* Above in-card overlays (10) and the fixed newsletter notice. */
+  z-index: calc(var(--z-notice) + 1);
   max-height: min(60vh, 22rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -284,6 +285,8 @@
 
   .content-search-suggestions {
     max-height: 45vh;
+    /* Dynamic viewport units account for the iOS keyboard where supported. */
+    max-height: 45dvh;
   }
 }
 

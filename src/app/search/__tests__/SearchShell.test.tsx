@@ -7,6 +7,15 @@ import { clearSuggestionMemo } from "../useSearchSuggestions";
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 
+const mockSkeleton = jest.fn();
+jest.mock("../SearchResultsSkeleton", () => ({
+  __esModule: true,
+  default: ({ query }: { query: string }) => {
+    mockSkeleton(query);
+    return <div role="status">Searching for “{query}”…</div>;
+  },
+}));
+
 type Suggestion = { type: "article" | "topic"; label: string; href: string };
 
 const article = (n: number, label = `Climate story ${n}`): Suggestion => ({
@@ -33,6 +42,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   clearSuggestionMemo();
   mockPush.mockReset();
+  mockSkeleton.mockReset();
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -93,7 +103,8 @@ test("arrow keys + Enter select a suggestion and navigate without submitting the
   expect(mockPush).toHaveBeenCalledTimes(1);
   expect(mockPush).toHaveBeenCalledWith("/world/article/climate-3");
   expect(screen.queryByRole("option")).toBeNull();
-  expect(screen.queryByText(/Searching for/)).toBeNull();
+  // Articles navigate outside a transition, so the typed text is never shown in a skeleton.
+  expect(mockSkeleton).not.toHaveBeenCalled();
 });
 
 test("clicking a topic fills the input and navigates to its search", async () => {
@@ -111,6 +122,9 @@ test("clicking a topic fills the input and navigates to its search", async () =>
   expect(input).toHaveValue("Climate Change");
   expect(input).toHaveFocus();
   expect(screen.queryByRole("option")).toBeNull();
+  // Topics run a search, so the pending skeleton names the topic, not the typed text.
+  expect(mockSkeleton).toHaveBeenCalledWith("Climate Change");
+  expect(mockSkeleton).not.toHaveBeenCalledWith("clim");
 });
 
 test("Enter with no highlighted row runs the normal search", async () => {
@@ -158,6 +172,21 @@ test("a navigation-driven value change does not open the list", async () => {
   expect(input).toHaveAttribute("aria-expanded", "false");
 });
 
+test("navigation while the list is open closes it and fetches nothing new", async () => {
+  fetchMock.mockResolvedValue(response([article(1)]));
+  const { user, rerender, input } = setup();
+  await user.type(input, "clim");
+  await flushDebounce();
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+
+  rerender(<SearchShell query="trade war"><p>results</p></SearchShell>);
+  await flushDebounce();
+  expect(input).toHaveValue("trade war");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(input).toHaveAttribute("aria-expanded", "false");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 test("Enter during IME composition is ignored", async () => {
   fetchMock.mockResolvedValue(response([article(1), article(2)]));
   const { user, input } = setup();
@@ -191,6 +220,80 @@ test("a stale response does not overwrite a newer one", async () => {
   const options = screen.getAllByRole("option");
   expect(options).toHaveLength(1);
   expect(options[0]).toHaveTextContent("Climbing newer");
+});
+
+test("an aborted request counts as still loading and is never memoized", async () => {
+  const pending: Array<{ url: string; resolve: (value: unknown) => void }> = [];
+  fetchMock.mockImplementation((url: string, init: RequestInit) =>
+    new Promise((resolve, reject) => {
+      pending.push({ url, resolve });
+      init.signal?.addEventListener("abort", () =>
+        reject(new DOMException("Aborted", "AbortError"))
+      );
+    })
+  );
+  const { user, input } = setup();
+  await user.type(input, "cl");
+  await flushDebounce();
+  await user.type(input, "i");
+  await flushDebounce();
+
+  expect(screen.getByText("Loading suggestions…")).toBeInTheDocument();
+  expect(screen.queryByText("No suggestions")).toBeNull();
+
+  await act(async () => { pending[1].resolve(response([article(1, "Climate")])); });
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+
+  await user.keyboard("{Backspace}");
+  await flushDebounce();
+  expect(pending.map((p) => p.url)).toEqual([
+    "/api/search-suggest?q=cl",
+    "/api/search-suggest?q=cli",
+    "/api/search-suggest?q=cl",
+  ]);
+});
+
+test("no-store responses and failures are shown but not memoized", async () => {
+  fetchMock
+    .mockResolvedValueOnce({ ...response([article(1)]), headers: { get: () => "no-store" } })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ok: false, headers: { get: () => null }, json: async () => ({}) })
+    .mockResolvedValue(response([article(2)]));
+  const { user, input } = setup();
+
+  await user.type(input, "clim");
+  await flushDebounce();
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+
+  await user.keyboard("{Backspace}");
+  await flushDebounce();
+  expect(screen.getAllByText("No suggestions").length).toBeGreaterThan(0);
+
+  await user.type(input, "m");
+  await flushDebounce();
+  expect(screen.getAllByText("No suggestions").length).toBeGreaterThan(0);
+
+  await user.keyboard("{Backspace}");
+  await flushDebounce();
+  expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+    "/api/search-suggest?q=clim",
+    "/api/search-suggest?q=cli",
+    "/api/search-suggest?q=clim",
+    "/api/search-suggest?q=cli",
+  ]);
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+});
+
+test("deleting back under 2 characters hides the list", async () => {
+  fetchMock.mockResolvedValue(response([article(1)]));
+  const { user, input } = setup();
+  await user.type(input, "cli");
+  await flushDebounce();
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await user.keyboard("{Backspace}{Backspace}");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(screen.queryByText(/suggestion/i)).toBeNull();
+  expect(input).toHaveAttribute("aria-expanded", "false");
 });
 
 test("completed responses are memoized for the session", async () => {
