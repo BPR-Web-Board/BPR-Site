@@ -10,6 +10,7 @@ import {
   getAllAuthors,
   getPostsByAuthor,
   getFeaturedMediaById,
+  searchPosts,
   api,
   resetWordPressCircuit,
 } from "../wordpress";
@@ -129,6 +130,35 @@ describe("WordPress API Functions (Mocked)", () => {
       });
       const posts = await getAllPosts({ author: "1", category: "1", tag: "1" });
       expect(posts).toHaveLength(1);
+    });
+
+    describe("search ordering", () => {
+      const mockList = () =>
+        jest.spyOn(api, "get").mockResolvedValueOnce({
+          data: [createMockPost(1)],
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config: { url: "/mock-url" },
+        });
+
+      it("ranks getAllPosts search results by relevance", async () => {
+        const spy = mockList();
+        await getAllPosts({ search: "climate" });
+        expect(spy.mock.calls[0][1]?.params).toMatchObject({ search: "climate", orderby: "relevance" });
+      });
+
+      it("does not send orderby=relevance without a search term", async () => {
+        const spy = mockList();
+        await getAllPosts();
+        expect(spy.mock.calls[0][1]?.params).not.toHaveProperty("orderby", "relevance");
+      });
+
+      it("ranks searchPosts results by relevance", async () => {
+        const spy = mockList();
+        await searchPosts("climate");
+        expect(spy.mock.calls[0][1]?.params).toMatchObject({ search: "climate", orderby: "relevance" });
+      });
     });
   });
 
