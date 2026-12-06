@@ -9,6 +9,7 @@ import { api, getAllCategories } from "./wordpress";
 import { getArticleLink, stripHtml } from "./utils";
 import {
   normalizeSuggestQuery,
+  SUGGEST_MIN_LENGTH,
   type SearchSuggestion,
 } from "./suggestQuery";
 import type { Category } from "./types";
@@ -69,18 +70,24 @@ function rankOf(label: string, query: string): number {
   return 2;
 }
 
-function toArticle(post: SuggestPost, categories: Category[]): SearchSuggestion | null {
-  const label = stripHtml(post.title?.rendered || "").trim();
-  if (!label || !post.slug) return null;
-  const ids = post.categories || [];
+function toArticle(post: SuggestPost | null, categories: Category[]): SearchSuggestion | null {
+  const title = post?.title?.rendered;
+  if (!post || typeof title !== "string" || typeof post.slug !== "string" || !post.slug) {
+    return null;
+  }
+  if (typeof post.id !== "number") return null;
+  const label = stripHtml(title).trim();
+  if (!label) return null;
+  const ids = Array.isArray(post.categories) ? post.categories : [];
   const categories_obj = categories.filter((cat) => ids.includes(cat.id));
   const href = getArticleLink({ id: post.id, slug: post.slug, categories_obj });
   if (href === "#") return null;
   return { type: "article", label, href };
 }
 
-function toTopic(tag: SuggestTag): SearchSuggestion | null {
-  const label = decode(tag.name || "").trim();
+function toTopic(tag: SuggestTag | null): SearchSuggestion | null {
+  if (typeof tag?.name !== "string") return null;
+  const label = decode(tag.name).trim();
   if (!label) return null;
   return { type: "topic", label, href: `/search?${new URLSearchParams({ q: label })}` };
 }
@@ -89,6 +96,8 @@ export async function getSearchSuggestions(
   q: string
 ): Promise<{ suggestions: SearchSuggestion[]; degraded: boolean }> {
   const query = normalizeSuggestQuery(q);
+  // An empty search would return the latest posts, all ranked as prefix matches.
+  if (query.length < SUGGEST_MIN_LENGTH) return { suggestions: [], degraded: false };
 
   const [posts, tags, categories] = await Promise.allSettled([
     suggestApi.get<SuggestPost[]>("/wp-json/wp/v2/posts", {
@@ -115,23 +124,25 @@ export async function getSearchSuggestions(
     categories.status === "fulfilled" ? categories.value : [];
   // Without categories, article links would fall back to /world/...; drop them.
   const canLinkArticles = categoryList.length > 0;
-  const degraded =
-    !canLinkArticles ||
-    posts.status === "rejected" ||
-    tags.status === "rejected";
+  // A non-array 200 (e.g. a proxy's HTML error page) counts as a failure, so the
+  // route never CDN-caches a partial result.
+  const postList =
+    posts.status === "fulfilled" && Array.isArray(posts.value.data) ? posts.value.data : null;
+  const tagList =
+    tags.status === "fulfilled" && Array.isArray(tags.value.data) ? tags.value.data : null;
+  const degraded = !canLinkArticles || !postList || !tagList;
 
   const articles =
-    canLinkArticles && posts.status === "fulfilled" && Array.isArray(posts.value.data)
-      ? posts.value.data
+    canLinkArticles && postList
+      ? postList
           .map((post) => toArticle(post, categoryList))
           .filter((item): item is SearchSuggestion => item !== null)
       : [];
-  const topics =
-    tags.status === "fulfilled" && Array.isArray(tags.value.data)
-      ? tags.value.data
-          .map(toTopic)
-          .filter((item): item is SearchSuggestion => item !== null)
-      : [];
+  const topics = tagList
+    ? tagList
+        .map(toTopic)
+        .filter((item): item is SearchSuggestion => item !== null)
+    : [];
 
   // Articles come first so dedupe keeps the article over a same-named topic.
   const seen = new Set<string>();

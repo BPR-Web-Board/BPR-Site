@@ -38,6 +38,26 @@ test("normalizeSuggestQuery trims, lowercases, collapses spaces, maps curly apos
   expect(normalizeSuggestQuery("  Biden’s   PLAN \n")).toBe("biden's plan");
   expect(normalizeSuggestQuery("x".repeat(250))).toHaveLength(100);
   expect(normalizeSuggestQuery("   ")).toBe("");
+  const cutOnSpace = normalizeSuggestQuery(`${"a".repeat(99)} b`);
+  expect(cutOnSpace).toBe("a".repeat(99));
+  expect(normalizeSuggestQuery(cutOnSpace)).toBe(cutOnSpace);
+});
+
+test("short or blank queries never reach WordPress", async () => {
+  expect(await getSearchSuggestions("  a ")).toEqual({ suggestions: [], degraded: false });
+  expect(suggest.history.get).toHaveLength(0);
+});
+
+test("malformed items are skipped and a non-array body marks the result degraded", async () => {
+  suggest.onGet("/wp-json/wp/v2/posts").reply(200, [
+    null,
+    { id: 7, slug: "x", title: { rendered: 42 }, categories: [1] },
+    { id: 8, slug: "ok", title: { rendered: "Election night" }, categories: 1 },
+  ]);
+  suggest.onGet("/wp-json/wp/v2/tags").reply(200, "<html>maintenance</html>");
+  const { suggestions, degraded } = await getSearchSuggestions("ele");
+  expect(suggestions).toEqual([{ type: "article", label: "Election night", href: "/world/article/ok" }]);
+  expect(degraded).toBe(true);
 });
 
 test("ranks label-prefix matches above word-prefix matches above other matches, keeping WordPress order on ties", async () => {
@@ -153,6 +173,9 @@ test("sends the expected WordPress params", async () => {
   expect(tags.params).toEqual({ search: "trade war", hide_empty: true, orderby: "count", order: "desc", per_page: 3 });
   expect(suggestApi.defaults.timeout).toBe(3000);
   expect(suggestApi.defaults.baseURL).toBe(api.defaults.baseURL);
+  const headers = suggestApi.defaults.headers as unknown as Record<string, string>;
+  expect(headers.Accept).toBe("application/json");
+  expect(headers["User-Agent"]).toMatch(/^BPR-Site\//);
 });
 
 test("suggestion requests never go through the shared api client", async () => {

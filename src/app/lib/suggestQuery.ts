@@ -16,5 +16,7 @@ export function normalizeSuggestQuery(q: string): string {
     .toLowerCase()
     .replace(/\s+/g, " ")
     .replace(/’/g, "'")
-    .slice(0, SUGGEST_MAX_LENGTH);
+    .slice(0, SUGGEST_MAX_LENGTH)
+    // Trim again so a cut on a space stays stable when normalized twice.
+    .trimEnd();
 }

@@ -18,7 +18,14 @@ beforeEach(() => {
 test.each([undefined, "", "a", "   b   "])("query %p under 2 characters makes no WordPress call", async (q) => {
   const response = await GET(request(q));
   expect(await response.json()).toEqual({ suggestions: [] });
+  expect(response.headers.has("Vercel-CDN-Cache-Control")).toBe(false);
   expect(getSearchSuggestions).not.toHaveBeenCalled();
+});
+
+test.each(["ab", " ab "])("query %p at exactly 2 characters reaches WordPress", async (q) => {
+  jest.mocked(getSearchSuggestions).mockResolvedValue({ suggestions: [], degraded: false });
+  await GET(request(q));
+  expect(getSearchSuggestions).toHaveBeenCalledWith("ab");
 });
 
 test("successful responses are CDN cached while browsers must recheck", async () => {
